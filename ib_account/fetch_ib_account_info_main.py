@@ -23,19 +23,20 @@ def parse_arguments():
     """
     Parse command line arguments:
     --excel: Whether to write the account info to an Excel file
-    --json-config: Path to account JSON (default: account_config.json next to the project scripts)
+    --json-config: Path to account JSON (default: account_config.json next to this script)
     """
     parser = argparse.ArgumentParser(description='Process some arguments.')
     parser.add_argument(
         '--excel',
         action='store_true',
+        default=True,
         help='Whether to write the account info to an Excel file'
     )
     parser.add_argument(
         '--json-config',
         type=pathlib.Path,
-        default="account_config.json",
-        help='Path to account JSON (default: account_config.json next to the project scripts)',
+        default=pathlib.Path(__file__).resolve().parent / "account_config.json",
+        help='Path to account JSON (default: account_config.json next to this script)',
     )
     return parser.parse_args()
 

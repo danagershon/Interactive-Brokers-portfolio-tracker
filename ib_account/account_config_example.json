@@ -1,0 +1,8 @@
+{
+  "account_info_output_file": "shared_data/account_info.xlsx",
+  "deposits_file": "ib_account/data/Deposits.xlsx",
+  "account_desc": {
+    "U11111111": "ETFs",
+    "U22222222": "Stocks"
+  }
+}

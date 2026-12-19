@@ -10,6 +10,16 @@ from http import HTTPStatus
 type IbAccountId = str  # IB Account ID is a string like U11111111
 
 
+PROJECT_ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+
+def _resolve_project_path(path_value: str) -> pathlib.Path:
+    path = pathlib.Path(path_value)
+    if path.is_absolute():
+        return path
+    return (PROJECT_ROOT / path).resolve()
+
+
 class AccountConfigJson:
     """
     Account config JSON is a JSON file that contains the account information and paths to the output file and deposits file.
@@ -69,8 +79,8 @@ class AccountConfigJson:
             - deposits_file: pathlib.Path
             - account_desc: dict[str, str]
         """
-        account_info_output_file = pathlib.Path(account_config_data[AccountConfigJson.ExpectedKeys.ACCOUNT_INFO_OUTPUT_FILE])
-        deposits_file = pathlib.Path(account_config_data[AccountConfigJson.ExpectedKeys.DEPOSITS_FILE])
+        account_info_output_file = _resolve_project_path(account_config_data[AccountConfigJson.ExpectedKeys.ACCOUNT_INFO_OUTPUT_FILE])
+        deposits_file = _resolve_project_path(account_config_data[AccountConfigJson.ExpectedKeys.DEPOSITS_FILE])
         account_desc = account_config_data[AccountConfigJson.ExpectedKeys.ACCOUNT_DESC]
 
         return account_info_output_file, deposits_file, account_desc

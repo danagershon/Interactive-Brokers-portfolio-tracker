@@ -1,5 +1,10 @@
 ExcelFiles/
+shared_data/
+ib_account/data/
+net_worth/data/
 account_config.json
+ib_account/account_config.json
+~$*
 .venv/
 .pylintrc
 .DS_Store
