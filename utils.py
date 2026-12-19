@@ -168,8 +168,8 @@ def get_usd_to_ils_exchange_rate():
     # the request was successful, so parse the HTML content
     soup = BeautifulSoup(response.content, 'html.parser')
 
-    # Find the div tag with the specific id, containing the exchange rate
-    tag_name, tag_id = 'div', 'bgLastDeal'
+    # Find the td tag with the specific id, containing the exchange rate
+    tag_name, tag_id = 'td', 'last_2'
     rate_div = soup.find(tag_name, id=tag_id)  # if scraping fails check if the tag / id changed
 
     # Extract and return the exchange rate
