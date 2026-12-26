@@ -41,6 +41,13 @@ def inflate_brackets(
     return inflated
 
 
+def cap_brackets(
+    brackets: list[tuple[float, float]], max_rate: float
+) -> list[tuple[float, float]]:
+    """Keep the bracket widths, but do not tax any slice above max_rate."""
+    return [(upper, min(rate, max_rate)) for upper, rate in brackets]
+
+
 def marginal_rate(income: float, brackets: list[tuple[float, float]]) -> float:
     if income <= 0:
         return brackets[0][1]
@@ -54,11 +61,65 @@ def marginal_rate(income: float, brackets: list[tuple[float, float]]) -> float:
 class IsraeliSalaryTax:
     income_tax: float
     surtax: float
-    bituach_and_health: float
+    bituach_leumi: float
+    health_tax: float
+
+    @property
+    def bituach_and_health(self) -> float:
+        return self.bituach_leumi + self.health_tax
+
+    @property
+    def creditable_ftc(self) -> float:
+        """US FTC: Israeli income tax, surtax, and Bituach Leumi. Health tax is not creditable."""
+        return self.income_tax + self.surtax + self.bituach_leumi
 
     @property
     def total(self) -> float:
         return self.income_tax + self.surtax + self.bituach_and_health
+
+
+def employee_bl_health_parts(
+    monthly_gross_ils: float,
+    reduced_threshold_ils: float,
+    ceiling_ils: float,
+    bl_reduced_rate: float,
+    bl_full_rate: float,
+    health_reduced_rate: float,
+    health_full_rate: float,
+) -> tuple[float, float]:
+    """Employee Bituach Leumi and health tax on one month of insurable wage.
+
+    The reduced rates apply up to 60% of the average wage. Full rates apply
+    above that, up to the monthly ceiling. Income above the ceiling is exempt.
+    """
+    wage = min(max(0.0, monthly_gross_ils), ceiling_ils) if ceiling_ils > 0 else max(0.0, monthly_gross_ils)
+    reduced = min(wage, max(0.0, reduced_threshold_ils))
+    full = max(0.0, wage - reduced)
+    bl = reduced * bl_reduced_rate + full * bl_full_rate
+    health = reduced * health_reduced_rate + full * health_full_rate
+    return bl, health
+
+
+def employee_bl_health(
+    monthly_gross_ils: float,
+    reduced_threshold_ils: float,
+    ceiling_ils: float,
+    bl_reduced_rate: float,
+    bl_full_rate: float,
+    health_reduced_rate: float,
+    health_full_rate: float,
+) -> float:
+    """Employee Bituach Leumi plus health tax on one month of insurable wage."""
+    bl, health = employee_bl_health_parts(
+        monthly_gross_ils,
+        reduced_threshold_ils,
+        ceiling_ils,
+        bl_reduced_rate,
+        bl_full_rate,
+        health_reduced_rate,
+        health_full_rate,
+    )
+    return bl + health
 
 
 def israeli_salary_tax(
@@ -71,13 +132,16 @@ def israeli_salary_tax(
     calibration_credit_ils: float,
     surtax_rate: float,
     surtax_threshold_ils: float,
-    bl_rate: float,
-    bl_ceiling_ils: float,
+    social_ils: float = 0.0,
+    bituach_leumi_ils: float | None = None,
+    health_tax_ils: float | None = None,
 ) -> IsraeliSalaryTax:
     """Income tax on salary after credit points and the pension credit.
 
     `calibration_credit_ils` closes the gap between this bracket model and the
     latest payslip. It may be negative, which adds tax.
+    Pass Bituach Leumi and health tax separately so FTC can credit BL only.
+    `social_ils` is kept as the combined total when the split is omitted.
     """
     raw = progressive_tax(gross_ils, brackets)
     credits = credit_points * credit_point_value_ils
@@ -85,9 +149,39 @@ def israeli_salary_tax(
     credits += calibration_credit_ils
     income_tax = max(0.0, raw - credits)
     surtax = max(0.0, gross_ils - surtax_threshold_ils) * surtax_rate
-    bl_base = min(gross_ils, bl_ceiling_ils) if bl_ceiling_ils > 0 else gross_ils
-    bituach = bl_base * bl_rate
-    return IsraeliSalaryTax(income_tax, surtax, bituach)
+    if bituach_leumi_ils is None and health_tax_ils is None:
+        bl = max(0.0, social_ils)
+        health = 0.0
+    else:
+        bl = max(0.0, 0.0 if bituach_leumi_ils is None else bituach_leumi_ils)
+        health = max(0.0, 0.0 if health_tax_ils is None else health_tax_ils)
+    return IsraeliSalaryTax(income_tax, surtax, bl, health)
+
+
+def us_marginal_rate(
+    ordinary_income_usd: float,
+    long_term_gain_usd: float,
+    standard_deduction_usd: float,
+    ordinary_brackets: list[tuple[float, float]],
+    ltcg_zero_cap_usd: float,
+    ltcg_fifteen_cap_usd: float,
+) -> float:
+    """Rate on the next dollar of realized income. Long-term gains use the stacked LTCG rate."""
+    ordinary_income_usd = max(0.0, ordinary_income_usd)
+    long_term_gain_usd = max(0.0, long_term_gain_usd)
+    taxable_ordinary = max(0.0, ordinary_income_usd - standard_deduction_usd)
+    unused_deduction = max(0.0, standard_deduction_usd - ordinary_income_usd)
+    taxable_gain = max(0.0, long_term_gain_usd - unused_deduction)
+    if taxable_gain > 0:
+        top = taxable_ordinary + taxable_gain
+        if top <= ltcg_zero_cap_usd:
+            return 0.0
+        if top <= ltcg_fifteen_cap_usd:
+            return 0.15
+        return 0.20
+    if taxable_ordinary > 0:
+        return marginal_rate(taxable_ordinary, ordinary_brackets)
+    return 0.0
 
 
 def us_income_tax(

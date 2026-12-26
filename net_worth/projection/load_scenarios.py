@@ -11,6 +11,21 @@ from projection.tax import INF
 
 
 YES = {"yes", "y", "true", "1", "1.0"}
+LEVER_META_COLUMNS = {"sheet", "lever", "unit", "notes"}
+LEGACY_LEVER_SHEET = "Scenarios"
+LEVER_SHEETS = (
+    "FIRE",
+    "Inflation_FX",
+    "IB",
+    "NVDA",
+    "Salary",
+    "ESPP",
+    "RSU",
+    "IL_tax",
+    "US_tax",
+    "Hishtalmut",
+    "Pension",
+)
 
 
 def as_bool(value) -> bool:
@@ -89,13 +104,43 @@ def _read_brackets(path: Path, sheet: str, upper_col: str) -> list[tuple[float, 
     return brackets
 
 
-def load_scenarios(path: Path) -> ScenarioBook:
-    levers = pd.read_excel(path, sheet_name="Scenarios")
-    if "lever" not in levers.columns:
-        raise ValueError("Scenarios sheet must have a lever column")
-    scenario_names = [column for column in levers.columns if column not in {"lever", "unit", "notes"}]
+def _lever_sheet_names(path: Path) -> list[str]:
+    names = pd.ExcelFile(path).sheet_names
+    topic_sheets = [name for name in LEVER_SHEETS if name in names]
+    if topic_sheets:
+        return topic_sheets
+    if LEGACY_LEVER_SHEET in names:
+        return [LEGACY_LEVER_SHEET]
+    raise ValueError("Inputs workbook has no lever sheets")
+
+
+def _read_levers(path: Path) -> pd.DataFrame:
+    frames = []
+    for sheet in _lever_sheet_names(path):
+        frame = pd.read_excel(path, sheet_name=sheet)
+        if "lever" not in frame.columns:
+            raise ValueError(f"{sheet} sheet must have a lever column")
+        frame.insert(0, "sheet", sheet)
+        frames.append(frame)
+    levers = pd.concat(frames, ignore_index=True)
+    scenario_names = [column for column in levers.columns if column not in LEVER_META_COLUMNS]
     if not scenario_names:
-        raise ValueError("Scenarios sheet has no scenario columns")
+        raise ValueError("Lever sheets have no scenario columns")
+    seen: dict[str, str] = {}
+    for _, row in levers.iterrows():
+        key = str(row["lever"]).strip()
+        if not key or key == "nan":
+            continue
+        sheet = str(row["sheet"])
+        if key in seen:
+            raise ValueError(f"Lever {key} appears on both {seen[key]} and {sheet}")
+        seen[key] = sheet
+    return levers
+
+
+def load_scenarios(path: Path) -> ScenarioBook:
+    levers = _read_levers(path)
+    scenario_names = [column for column in levers.columns if column not in LEVER_META_COLUMNS]
 
     scenarios = []
     for name in scenario_names:
